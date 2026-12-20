@@ -1,138 +1,170 @@
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from typing import Literal
+from fastapi import FastAPI, Depends, HTTPException
+from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
-app= FastAPI()
+from database import get_db
+from models import Environment
+from schemas import (
+    EnvironmentCreate,
+    EnvironmentStatusUpdate,
+    EnvironmentResponse
+)
 
-class EnvironmentCreate(BaseModel):
-    name: str
-    status: Literal[
-        "Available",
-        "Maintenance",
-        "Unavailable"
-    ]
 
-class EnvironmentStatusUpdate(BaseModel):
-    status: Literal[
-        "Available",
-        "Maintenance",
-        "Unavailable"
-    ]
+app = FastAPI(title="DeploySlot API")
+
 
 @app.get("/")
-
 def home():
     return {
-        "project":"Deployslot",
-        "status":"Running"
+        "project": "DeploySlot",
+        "status": "Running"
     }
 
+@app.get(
+    "/environments",
+    response_model=list[EnvironmentResponse]
+)
+def get_environments(db: Session = Depends(get_db)):
 
-environments = [
-    {
-        "id": 1,
-        "name": "QA",
-        "status": "Available"
-    },
-    {
-        "id": 2,
-        "name": "Integration",
-        "status": "Available"
-    },
-    {
-        "id": 3,
-        "name": "Staging",
-        "status": "Maintenance"
-    }
-]
+    statement = select(Environment).order_by(Environment.id)
 
-@app.get("/environments")
-def get_environments():
+    environments = db.scalars(statement).all()
+
     return environments
 
-@app.get("/environments/{environment_id}")
-def get_environment(environment_id: int):
+@app.get(
+    "/environments/{environment_id}",
+    response_model=EnvironmentResponse
+)
+def get_environment(
+    environment_id: int,
+    db: Session = Depends(get_db)
+):
 
-    for environment in environments:
-        if environment["id"] == environment_id:
-            return environment
+    environment = db.get(Environment, environment_id)
 
-    raise HTTPException(
-        status_code=404,
-        detail="Environment not found"
+    if environment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Environment not found"
+        )
+
+    return environment
+
+@app.post(
+    "/environments",
+    status_code=201,
+    response_model=EnvironmentResponse
+)
+def create_environment(
+    data: EnvironmentCreate,
+    db: Session = Depends(get_db)
+):
+
+    environment = Environment(
+        name=data.name,
+        status=data.status,
+        description=data.description
     )
 
-@app.post("/environments", status_code=201)
-def create_environment(data: EnvironmentCreate):
+    db.add(environment)
 
-    new_id = max(
-        (env["id"] for env in environments),
-        default=0
-    ) + 1
+    try:
+        db.commit()
 
-    new_environment = {
-        "id": new_id,
-        "name": data.name,
-        "status": data.status
-    }
+    except IntegrityError:
+        db.rollback()
 
-    environments.append(new_environment)
+        raise HTTPException(
+            status_code=409,
+            detail="Environment name already exists"
+        )
 
-    return new_environment
+    db.refresh(environment)
 
-@app.put("/environments/{environment_id}")
+    return environment
+
+@app.put(
+    "/environments/{environment_id}",
+    response_model=EnvironmentResponse
+)
 def update_environment(
     environment_id: int,
-    data: EnvironmentCreate
+    data: EnvironmentCreate,
+    db: Session = Depends(get_db)
 ):
 
-    for environment in environments:
+    environment = db.get(Environment, environment_id)
 
-        if environment["id"] == environment_id:
+    if environment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Environment not found"
+        )
 
-            environment["name"] = data.name
-            environment["status"] = data.status
+    environment.name = data.name
+    environment.status = data.status
+    environment.description = data.description
 
-            return environment
+    try:
+        db.commit()
 
-    raise HTTPException(
-        status_code=404,
-        detail="Environment not found"
-    )
+    except IntegrityError:
+        db.rollback()
 
-@app.patch("/environments/{environment_id}")
+        raise HTTPException(
+            status_code=409,
+            detail="Environment name already exists"
+        )
+
+    db.refresh(environment)
+
+    return environment
+
+@app.patch(
+    "/environments/{environment_id}",
+    response_model=EnvironmentResponse
+)
 def update_status(
     environment_id: int,
-    data: EnvironmentStatusUpdate
+    data: EnvironmentStatusUpdate,
+    db: Session = Depends(get_db)
 ):
 
-    for environment in environments:
+    environment = db.get(Environment, environment_id)
 
-        if environment["id"] == environment_id:
+    if environment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Environment not found"
+        )
 
-            environment["status"] = data.status
+    environment.status = data.status
 
-            return environment
+    db.commit()
+    db.refresh(environment)
 
-    raise HTTPException(
-        status_code=404,
-        detail="Environment not found"
-    )
+    return environment
 
 @app.delete("/environments/{environment_id}")
-def delete_environment(environment_id: int):
+def delete_environment(
+    environment_id: int,
+    db: Session = Depends(get_db)
+):
 
-    for environment in environments:
+    environment = db.get(Environment, environment_id)
 
-        if environment["id"] == environment_id:
+    if environment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Environment not found"
+        )
 
-            environments.remove(environment)
+    db.delete(environment)
+    db.commit()
 
-            return {
-                "message": "Environment deleted successfully"
-            }
-
-    raise HTTPException(
-        status_code=404,
-        detail="Environment not found"
-    )
+    return {
+        "message": "Environment deleted successfully"
+    }
