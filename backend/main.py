@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-
+from auth import router as auth_router
 from database import get_db
 from models import Environment
 from schemas import (
@@ -13,6 +13,7 @@ from schemas import (
 
 
 app = FastAPI(title="DeploySlot API")
+app.include_router(auth_router)
 
 
 @app.get("/")
