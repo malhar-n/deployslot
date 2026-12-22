@@ -1,20 +1,29 @@
+
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+
 from auth import router as auth_router
 from database import get_db
 from models import Environment
+from dependencies import require_roles
+
 from schemas import (
     EnvironmentCreate,
     EnvironmentStatusUpdate,
     EnvironmentResponse
 )
 
+from users import router as users_router
+from teams import router as teams_router
+
 
 app = FastAPI(title="DeploySlot API")
-app.include_router(auth_router)
 
+app.include_router(auth_router)
+app.include_router(users_router)
+app.include_router(teams_router)
 
 @app.get("/")
 def home():
@@ -23,9 +32,15 @@ def home():
         "status": "Running"
     }
 
+
+# GET ALL ENVIRONMENTS
+
 @app.get(
     "/environments",
-    response_model=list[EnvironmentResponse]
+    response_model=list[EnvironmentResponse],
+    dependencies=[
+        Depends(require_roles("admin", "developer", "approver"))
+    ]
 )
 def get_environments(db: Session = Depends(get_db)):
 
@@ -35,9 +50,15 @@ def get_environments(db: Session = Depends(get_db)):
 
     return environments
 
+
+# GET SINGLE ENVIRONMENT
+
 @app.get(
     "/environments/{environment_id}",
-    response_model=EnvironmentResponse
+    response_model=EnvironmentResponse,
+    dependencies=[
+        Depends(require_roles("admin", "developer", "approver"))
+    ]
 )
 def get_environment(
     environment_id: int,
@@ -54,10 +75,14 @@ def get_environment(
 
     return environment
 
+
+# CREATE ENVIRONMENT
+
 @app.post(
     "/environments",
     status_code=201,
-    response_model=EnvironmentResponse
+    response_model=EnvironmentResponse,
+    dependencies=[Depends(require_roles("admin"))]
 )
 def create_environment(
     data: EnvironmentCreate,
@@ -87,9 +112,13 @@ def create_environment(
 
     return environment
 
+
+# UPDATE ENVIRONMENT
+
 @app.put(
     "/environments/{environment_id}",
-    response_model=EnvironmentResponse
+    response_model=EnvironmentResponse,
+    dependencies=[Depends(require_roles("admin"))]
 )
 def update_environment(
     environment_id: int,
@@ -124,9 +153,13 @@ def update_environment(
 
     return environment
 
+
+# UPDATE ENVIRONMENT STATUS
+
 @app.patch(
     "/environments/{environment_id}",
-    response_model=EnvironmentResponse
+    response_model=EnvironmentResponse,
+    dependencies=[Depends(require_roles("admin"))]
 )
 def update_status(
     environment_id: int,
@@ -149,7 +182,13 @@ def update_status(
 
     return environment
 
-@app.delete("/environments/{environment_id}")
+
+# DELETE ENVIRONMENT
+
+@app.delete(
+    "/environments/{environment_id}",
+    dependencies=[Depends(require_roles("admin"))]
+)
 def delete_environment(
     environment_id: int,
     db: Session = Depends(get_db)
