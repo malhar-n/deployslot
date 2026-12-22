@@ -3,7 +3,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-
+from reservations import router as reservations_router
 from auth import router as auth_router
 from database import get_db
 from models import Environment
@@ -24,6 +24,7 @@ app = FastAPI(title="DeploySlot API")
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(teams_router)
+app.include_router(reservations_router)
 
 @app.get("/")
 def home():
